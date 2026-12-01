@@ -2,7 +2,7 @@
 
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests: 85 Passed](https://img.shields.io/badge/tests-85%20passed-brightgreen.svg)]()
+[![Tests: 113 Passed](https://img.shields.io/badge/tests-113%20passed-brightgreen.svg)]()
 [![Test Accuracy: 92%](https://img.shields.io/badge/test%20accuracy-92.0%25-success.svg)]()
 
 TicketSense-AI classifies customer support tickets into five categories and shows how confident it is in each prediction. Confident predictions are accepted automatically. Uncertain or ambiguous ones are flagged for a human to review, and any corrections the reviewer makes are saved to a CSV file for later use.
@@ -21,7 +21,7 @@ Support teams receive many tickets about billing, account access, deliveries and
 
 - **Single ticket triage:** predicts the category, shows calibrated probabilities, and gives a provisional priority.
 - **Batch CSV processing:** validates each row, rejects invalid ones with a reason, and exports the predictions as CSV.
-- **Human review flag:** a ticket is sent to review if the top probability is below 65% or the gap between the top two classes is below 15%.
+- **Human review flag & out-of-scope guard:** a ticket is sent to review if the top probability is below 65%, the gap between the top two classes is below 15%, or the out-of-scope detector identifies unrelated, gibberish, or stopword-hijacked inputs with insufficient domain vocabulary.
 - **Manual corrections:** agents can override a prediction. Corrections are appended to `data/corrections/runtime_corrections.csv` and the training data is never modified.
 - **Dashboard:** a Streamlit app with model metrics, six evaluation charts and the correction log.
 
@@ -92,7 +92,7 @@ TicketSense-AI/
 |   |-- Priority_Model/         # Confusion matrix, classification report, components, routing
 |   `-- Testing_Evidence/       # Automated pytest ledger, integrity hashes, clean extraction
 |-- scripts/                    # Verification, packaging, and evaluation scripts
-|-- tests/                      # 85 automated tests (100% passing)
+|-- tests/                      # 113 automated tests (100% passing)
 |-- models/                     # Exactly TWO serialized production models and metadata
 |   |-- category_model.joblib
 |   |-- category_model_metadata.json
@@ -101,8 +101,10 @@ TicketSense-AI/
 |-- reports/                    # Final technical project report & verification ledger
 |   |-- FINAL_PROJECT_REPORT.md
 |   `-- FINAL_RELEASE_AND_SUBMISSION_VERIFICATION.md
-`-- data/
-    |-- processed/              # Train, validation and test data
+| `-- data/
+    |-- README.md               # Dataset provenance, licensing, PII, and reproduction guide
+    |-- sample_tickets.csv      # 15-row synthetic sample CSV for immediate batch testing
+    |-- processed/              # Train, validation and test data (see data/README.md)
     `-- corrections/            # Agent corrections audit logs
         |-- runtime_corrections.csv                  # Operational corrections log (12 genuine records)
         |-- qa_test_corrections.csv                  # QA test records archive (4 records)
@@ -124,7 +126,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Run the tests (all 85 pass in under 32 seconds):
+Run the tests (all 113 pass in under 40 seconds):
 
 ```powershell
 .venv\Scripts\pytest.exe -v
@@ -192,7 +194,7 @@ TicketSense-AI incorporates an append-only audit trail for operational agent ove
 - **Supervisor-Demonstration Readiness vs. Production Deployment Readiness:**
   - TicketSense-AI is fully verified, calibrated, and **Supervisor-Demonstration Ready** as an offline prototype and interactive triage dashboard.
   - **Production Deployment Readiness** requires additional engineering work: enterprise ticketing API connectors (Zendesk, Jira Service Desk), live webhook authentication, distributed database persistence for correction logs, and shadow-routing canary deployment.
-- **Five categories only.** Off-topic messages are still assigned to the closest category.
+- **Five-category closed-world taxonomy (with out-of-scope review routing).** Off-topic, trivia, and gibberish messages are automatically flagged as out-of-scope and routed to human review rather than trusted as autonomous predictions, though the underlying classifier still records its closest candidate among the five categories.
 - **One label per ticket.** If a ticket contains several issues, the model picks the dominant one.
 - **Confidence is not a guarantee.** The model can be confidently wrong, usually when a ticket mixes vocabulary from two categories (for example, a refund request that mentions a late delivery).
 - **Small dataset.** 100 test tickets is enough for a good estimate but not a precise one. Each ticket moves accuracy by one percentage point.
@@ -202,7 +204,7 @@ TicketSense-AI incorporates an append-only audit trail for operational agent ove
 
 ## Tests
 
-The automated test suite in `tests/` contains 85 tests covering input validation, text cleaning, category model loading and calibrated probability output, priority ML model loading and inference, independent priority uncertainty quantification, component thresholding, dual review routing, rubric matrix consistency, two-stage impact and urgency decomposition, priority fallback safety, priority heuristic word boundaries, correction logging, batch processing, and the Streamlit UI.
+The automated test suite in `tests/` contains 113 tests covering input validation, text cleaning, category model loading and calibrated probability output, out-of-scope / unrelated message detection, short/misspelled/ambiguous/empty/invalid-CSV edge cases, priority ML model loading and inference, independent priority uncertainty quantification, component thresholding, dual review routing, rubric matrix consistency, two-stage impact and urgency decomposition, priority fallback safety, priority heuristic word boundaries, correction logging, batch processing, and the Streamlit UI.
 
 ---
 

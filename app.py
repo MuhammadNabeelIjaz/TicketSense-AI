@@ -129,6 +129,7 @@ def render_single_ticket_tab(engine: InferenceEngine):
         "Delivery: Package tracking stuck": "My tracking number TS-9821 has been marked 'in transit' for eight days with no scan update. Can you verify if the courier lost the parcel?",
         "Technical Issue: 500 error on dashboard": "Whenever I click 'Export Report', the web application crashes with internal server error code 500. Console shows unhandled promise rejection.",
         "Ambiguous / Uncertain Edge Case": "My account was billed twice but I also cannot log in to download my invoice.",
+        "Out-of-Scope / Unrelated Input": "What is the weather in Tokyo today?",
     }
 
     # Session state initialization for persistence across widget reruns
@@ -171,17 +172,28 @@ def render_single_ticket_tab(engine: InferenceEngine):
         st.markdown("---")
         st.markdown("### Classification Output")
 
+        is_ooc = result.get("is_out_of_scope", False)
+        if not result.get("success", True):
+            st.error(result.get("error", "Invalid ticket input."))
+            return
+
         # Top Metric Cards
         m_col1, m_col2, m_col3, m_col4 = st.columns(4)
 
         with m_col1:
-            st.metric(label="Predicted Category", value=result["predicted_category"])
+            cat_display = "Out of Scope" if is_ooc else result["predicted_category"]
+            st.metric(label="Predicted Category", value=cat_display)
 
         with m_col2:
             st.metric(label="Model Confidence", value=f"{result['confidence']:.1%}")
 
         with m_col3:
-            status_text = "Review Required" if result["is_uncertain"] else "Autonomous"
+            if is_ooc:
+                status_text = "Out-of-Scope (Review)"
+            elif result["is_uncertain"]:
+                status_text = "Review Required"
+            else:
+                status_text = "Autonomous"
             st.metric(label="Triage Status", value=status_text)
 
         with m_col4:
@@ -211,12 +223,18 @@ def render_single_ticket_tab(engine: InferenceEngine):
         cat_flag = result.get("category_review_required", result["is_uncertain"])
         prio_flag = result.get("priority_review_required", False)
 
-        if cat_flag:
+        if is_ooc:
+            st.error(
+                f"**Out-of-Scope / Unrelated Input Detected:** {result.get('out_of_scope_reason', result['uncertainty_reason'])}  \n"
+                f"Closest closed-world candidate: **{result['predicted_category']}**. "
+                "This input is automatically routed to human review rather than trusted as an autonomous support prediction."
+            )
+        elif cat_flag:
             st.warning(
                 f"**Category Review Required:** {result['uncertainty_reason']}  \n"
                 "Category prediction does not meet autonomous safety threshold and requires agent verification."
             )
-        if prio_flag:
+        if prio_flag and not is_ooc:
             st.warning(
                 f"**Priority Review Required:** {result.get('priority_uncertainty_reason', 'Uncertain Priority assignment')}  \n"
                 "Priority prediction flagged by safety guardrails and requires supervisor verification."
@@ -265,10 +283,10 @@ def render_single_ticket_tab(engine: InferenceEngine):
         ]
         st.dataframe(pd.DataFrame(pred_table_data), use_container_width=True, hide_index=True)
 
-        # Summary and Priority Policy
+        # Issue Excerpt and Priority Policy
         col_sum, col_pol = st.columns(2)
         with col_sum:
-            st.info(f"**Issue Summary:** {result['summary']}")
+            st.info(f"**Issue Excerpt:** {result['summary']}")
         with col_pol:
             st.caption(f"**Priority Policy Notice:** {result['priority_policy_message']}")
 

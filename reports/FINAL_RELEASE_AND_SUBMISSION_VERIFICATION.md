@@ -9,9 +9,9 @@ This document provides the definitive verification ledger, data science audit, a
 ### Final Verification Ledger
 - **Status:** READY FOR SUPERVISOR SUBMISSION
 - **Production Models:** Exactly TWO serialized machine learning models (`models/category_model.joblib` and `models/priority_model.joblib`).
-- **Automated Regression Suite:** 85 passed in 31.70s (100% pass rate, 0 failures, 0 regressions).
+- **Automated Regression Suite:** 113 passed in ~33s (100% pass rate, 0 failures, 0 regressions).
 - **Cryptographic Asset Integrity:** 100% match across all 6 locked SHA-256 hashes.
-- **Standalone Submission Package:** [TicketSense-AI_Final_Submission.zip](file:///h:/Work/companies/infinitiv-ai/TicketSense-AI/delivery/TicketSense-AI_Final_Submission.zip) (8.00 MB, 111 files), clean extraction verified in an isolated temporary environment.
+- **Standalone Submission Package:** [TicketSense-AI_Final_Submission.zip](file:///h:/Work/companies/infinitiv-ai/TicketSense-AI/delivery/TicketSense-AI_Final_Submission.zip) (8.11 MB, 115 files), clean extraction verified in an isolated temporary environment.
 - **Git VCS State:** Clean working tree on branch `main`.
 
 ---
@@ -296,11 +296,10 @@ Direct dependencies in [requirements.txt](file:///h:/Work/companies/infinitiv-ai
 
 - **Command Executed:** `.venv\Scripts\pytest.exe -v`
 - **Results:**
-  - Total tests collected: **85**
-  - Passed: **85**
+  - Total tests collected: **113**
+  - Passed: **113**
   - Failed: **0**
   - Skipped: **0**
-  - Duration: **31.70 seconds**
 
 ---
 
@@ -318,7 +317,7 @@ The Streamlit production application was executed and verified live on `http://l
 ## 12. Final Submission Package (ZIP) Verification
 
 - **Archive Path:** `delivery/TicketSense-AI_Final_Submission.zip`
-- **Compressed Size:** 8.00 MB (111 packaged files, 29.07 MB uncompressed).
+- **Compressed Size:** 8.11 MB (115 packaged files, 29.21 MB uncompressed).
 - **Integrity Test:** `zipfile.testzip()` passed with 0 corrupt files.
 - **Isolated Clean Extraction Test:** Extracted into temporary directory (`C:\Users\MMT\AppData\Local\Temp\ticketsense_pkg_test_*`). All 17 required assets verified and offline standalone inference succeeded.
 

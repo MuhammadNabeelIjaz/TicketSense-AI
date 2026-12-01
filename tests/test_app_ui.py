@@ -43,3 +43,15 @@ def test_streamlit_app_renders_all_performance_visualizations():
     at.run()
     assert not at.exception
     assert len(at.image) >= 6
+
+
+def test_streamlit_app_out_of_scope_routing_banner():
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+
+    at.text_area[0].input("What is the weather in Tokyo today?").run()
+    at.button[0].click().run()
+
+    assert not at.exception
+    error_texts = [e.value for e in at.error]
+    assert any("Out-of-Scope" in msg for msg in error_texts)

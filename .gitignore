@@ -37,14 +37,19 @@ scratch/
 /docs/archive/
 /archive/
 
+# Supervisor compliance reports (preserved locally, excluded from GitHub)
+docs/01_Project_Brief/compliance/
+
 # Data directories (raw, processed, corrections)
+# Note: processed splits are excluded from public GitHub tracking due to upstream
+# devtry3d redistribution boundaries (see data/README.md). Synthetic sample CSV is tracked.
 data/raw/*
 data/processed/*
 data/corrections/*
 
-# Generated model files (ignore models, allow metadata.json)
-models/*.joblib
+# Generated model files (allow the two production .joblib models + metadata.json)
 models/*.pkl
+!models/*.joblib
 !models/*.json
 !models/.gitkeep
 

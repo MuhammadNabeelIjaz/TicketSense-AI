@@ -1,16 +1,13 @@
-"""Priority assessment architecture and policy enforcement stub.
+"""Priority assessment fallback heuristic.
 
-Per project policy guidelines, priority model training is strictly PAUSED
-because provisional priority labels have severe class imbalance (6.5% High)
-and are pending supervisor Gate G1 approval.
+Provides a conservative, rule-based deterministic heuristic used as an automatic
+graceful fallback when the trained Two-Stage Priority ML Model artifact is
+missing, corrupted, or receives empty input.
 
-Operational triage is provided via a conservative, rule-based deterministic heuristic.
 Limitations:
 - Uses regex word-boundary matching to prevent substring collisions.
 - Does NOT perform deep semantic understanding or natural language negation parsing.
   (Phrases like "no fraud detected" will trigger High due to the presence of "fraud".)
-- Full context understanding requires supervised machine learning with verified operational labels,
-  currently paused under Gate G1.
 """
 
 import re
@@ -73,7 +70,7 @@ def assess_priority(ticket_text: str) -> Dict[str, Any]:
             heuristic_notes = f"Informational/general query phrasing (heuristic pattern: {matched_low[0]})."
 
     return {
-        "priority_status": "PAUSED_PENDING_GATE_G1",
+        "priority_status": "FALLBACK_HEURISTIC",
         "heuristic_priority": heuristic,
         "is_model_trained": False,
         "policy_message": PRIORITY_POLICY_STATUS_MESSAGE,

@@ -1,0 +1,16 @@
+ticket_text,expected_category,notes
+"I was charged $49.99 twice on my credit card this morning for the same monthly subscription.",Billing,Clear billing duplicate charge
+"Please cancel my annual plan and issue a refund for the renewal invoice sent today.",Billing,Refund request
+"My payment method was declined even though my card limit is available and valid.",Billing,Payment gateway issue
+"I am locked out of my corporate account because the 2FA verification code never arrives.",Account Access,MFA lockout
+"The password reset link expires immediately before I can update my login credentials.",Account Access,Password reset loop
+"After our SSO configuration update I cannot sign into the workspace portal.",Account Access,SSO login issue
+"My package tracking number has not updated for six days after leaving the warehouse.",Delivery,Delayed shipment
+"The courier delivered the parcel to the wrong street address and marked it signed.",Delivery,Misdelivered parcel
+"Two items were missing from my delivered box and the outer seal was damaged.",Delivery,Damaged/incomplete delivery
+"Clicking the Export CSV button crashes the dashboard with an HTTP 500 server error.",Technical Issue,Backend export crash
+"The mobile app freezes on the splash screen immediately after yesterday's update.",Technical Issue,Application crash
+"API requests are returning 429 rate limit errors even at low request volume.",Technical Issue,API technical fault
+"Do you offer annual billing discounts for educational non-profit organizations?",General Inquiry,Pricing/discount question
+"What are your customer support operating hours during public holidays?",General Inquiry,Support hours question
+"Is your desktop client compatible with macOS Sequoia and Apple Silicon?",General Inquiry,Compatibility question

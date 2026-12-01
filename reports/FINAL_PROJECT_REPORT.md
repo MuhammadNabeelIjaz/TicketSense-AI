@@ -30,7 +30,7 @@ Results on the untouched test set (100 tickets):
 
 Mean confidence on the test set is 84.22%, which is below the 92% accuracy, so the model is slightly under-confident.
 
-The code, data splits, model and app were checked end to end, and all 45 automated tests pass.
+The code, data splits, models and app were verified end to end, and all 113 automated tests pass.
 
 ---
 
@@ -47,16 +47,16 @@ A classifier can do the routing instantly, but a standard classifier always retu
 **Implemented**
 
 - A scikit-learn pipeline: text cleaning, TF-IDF, Multinomial Naive Bayes, sigmoid calibration.
-- Human review flags based on a confidence threshold (0.65) and a margin between the top two classes (0.15).
+- Human review flags based on a confidence threshold (0.65), a margin between the top two classes (0.15), and an out-of-scope vocabulary/stopword-mismatch detector (`detect_out_of_scope`) that routes unrelated or gibberish inputs to human review.
 - A Streamlit app with single-ticket triage, batch CSV processing, a model dashboard and a corrections log.
 - An independent Two-Stage Priority ML Model (`models/priority_model.joblib`: Stage 1 Impact LR + Stage 2 Urgency LR -> Stage 3 3x3 Rubric Matrix) predicting Impact, Urgency, and Priority (Low, Medium, High).
 - A deterministic keyword heuristic preserved in `ticketsense/inference/priority_stub.py` as an automatic fallback.
-- 71 automated tests.
+- 113 automated tests (including short, misspelled, ambiguous, out-of-category, empty, and invalid-CSV edge cases).
 
 **Not implemented / Out of Scope**
 
 - **Multi-label classification.** Each ticket gets one category. If a ticket has several issues, the model picks the dominant one.
-- **An "out of scope" class.** The model works with five categories only. Off-topic messages are assigned to the closest one.
+- **Dedicated sixth "Other / Out-of-Scope" training class.** The supervised classifier outputs probabilities across the five support categories; off-topic and gibberish inputs are intercepted post-inference by `detect_out_of_scope()` and automatically routed to human review rather than trusted autonomously.
 
 ---
 
@@ -173,7 +173,7 @@ What the results show:
 
 - **More data helped accuracy.** EXP-00 vs EXP-02: adding the synthetic tickets raised validation accuracy from 80% to 88%. Confidence was still low, so about 90% of tickets were still sent to review.
 - **Calibration fixed the confidence problem.** EXP-02 vs EXP-03: sigmoid calibration cut the Brier score from 0.4144 to 0.1732 and raised automatic coverage from 10% to 75%.
-- **Naive Bayes was best on every headline metric.** It had the highest accuracy (93%) and macro F1 (0.9297), the lowest Brier score (0.1059) and the highest coverage among the sigmoid-calibrated models (87%).
+- **Baseline comparison against recommended Logistic Regression and Linear SVM:** Following the project brief, TF-IDF + Logistic Regression (`EXP-00`–`EXP-03`, `EXP-07`, `EXP-08`) and TF-IDF + Linear SVM (`LinearSVC`, `EXP-04`) were trained and cross-validated first. While sigmoid-calibrated `LinearSVC` (`EXP-04`) reached 92.0% validation accuracy (0.9202 Macro F1, 0.1513 Brier, 76% coverage) and sigmoid-calibrated Logistic Regression (`EXP-03`) reached 90.0% validation accuracy (0.9014 Macro F1, 0.1732 Brier, 75% coverage), sigmoid-calibrated Multinomial Naive Bayes (`EXP-05`, `alpha=0.1`) outperformed both on every validation metric (**93.0% accuracy**, **0.9297 Macro F1**, **0.1059 Brier score**, and **87% autonomous coverage** at **98.9% automatic accuracy**), which is why it was selected as the final production category classifier.
 - **Isotonic calibration was worse than sigmoid here.** Its automatic accuracy was lower (95.3% vs 98.7%). This is probably because isotonic calibration needs more data than 600 tickets.
 
 ---
@@ -324,10 +324,10 @@ Three more test errors were already flagged for review, so the review step caugh
 
 ### 11.2 Limitations
 
-1. **Closed set of categories.** Off-topic messages, such as general trivia, are forced into the closest category (usually General Inquiry).
+1. **Out-of-scope routing vs dedicated class.** Although `detect_out_of_scope()` intercepts off-topic trivia, gibberish, and stopword-hijacked inputs and routes them to human review (`is_out_of_scope=True`), the underlying classifier still records a closest closed-world candidate among the five categories.
 2. **One label per ticket.** Multi-issue tickets get whichever issue has the stronger keywords.
-3. **Priority is a heuristic.** It does not come from a trained model (see Section 3).
-4. **Small test set.** With 100 test tickets, one ticket is one percentage point of accuracy. The results are a good estimate but not a precise one.
+3. **Priority label provenance & distribution shift.** Priority predictions come from the FE-3 Two-Stage ML Model trained on rubric-derived `(Impact x Urgency)` labels rather than historical helpdesk SLA telemetry (the keyword heuristic in `priority_stub.py` is only a fallback).
+4. **Synthetic test set vs Kaggle training data.** All 100 tickets in `ticketsense_test.csv` are AI-drafted (`ai_drafted`), whereas 400 of 600 training tickets come from the Kaggle `devtry3d` corpus. The 92.00% test accuracy therefore reflects performance on clean synthetic tickets and may be slightly optimistic compared with messy real-world helpdesk traffic; each ticket also represents 1.0% accuracy on a 100-ticket sample.
 
 ---
 
@@ -346,14 +346,15 @@ Two differences between earlier drafts and the final audit were checked:
 
 ### 12.3 Automated and Special-Case Tests
 
-- **Automated tests:** 45 of 45 pass across unit, integration, visualization, and headless UI suites.
-- **Manual QA checklist** (`scripts/run_qa_manual_checklist.py`): all checks passed, with a final verdict of "READY FOR SUPERVISOR DEMO".
-- **Special-case scenarios:**
-  - Short inputs (< 5 characters) and empty strings are rejected with clear validation error messages.
-  - Misspelled tickets (e.g. "cant log in to my accout bcuz password is incorect") are handled autonomously by the sublinear TF-IDF pipeline.
-  - Ambiguous tickets crossing category boundaries (e.g. billing charges mixed with portal access issues) trigger the review-required threshold.
-  - Out-of-category queries map to the closest semantic category under the closed-world constraint.
-- **Demonstration scenarios:** The app includes pre-populated sample tickets covering normal autonomous prediction, borderline uncertain review routing, and human correction logging to `data/corrections/runtime_corrections.csv`.
+- **Automated tests:** 113 of 113 pass across unit, integration, edge-case, visualization, and headless UI suites (`pytest -v`).
+- **Special-case and edge-case scenarios (verified by `tests/test_edge_cases.py`):**
+  - Short valid tickets (e.g., `"Refund please"`, `"Login failed"`, `"Package lost"`, `"App crashed"`) classify accurately without false out-of-scope rejection.
+  - Too-short inputs (`< 5` characters), empty/whitespace strings, and non-string values are rejected with clear validation error messages.
+  - Misspelled tickets (e.g., `"cant log in to my accout bcuz password is incorect"`) are handled reliably by the sublinear TF-IDF pipeline.
+  - Ambiguous tickets crossing category boundaries (e.g., billing charges mixed with login access issues) trigger the review-required threshold.
+  - Out-of-category / trivia / gibberish inputs (e.g., `"What is the weather in Tokyo today?"`, `"Tell me a funny joke about penguins."`, `"What is the capital of France?"`, `"asdfghjkl qwertyuiop zxcvbnm"`) are flagged as `is_out_of_scope=True` and routed to human review.
+  - Invalid CSVs (missing required columns, empty rows, non-DataFrame inputs) fail gracefully with diagnostic errors.
+- **Demonstration scenarios:** The app includes pre-populated sample tickets covering normal autonomous prediction, borderline uncertain review routing, out-of-scope human review routing, and human correction logging to `data/corrections/runtime_corrections.csv`.
 
 The audit scripts and reports are kept locally in `docs/archive/final_independent_audit/` and are not tracked in git.
 
@@ -363,9 +364,9 @@ The audit scripts and reports are kept locally in `docs/archive/final_independen
 
 `app.py` is a Streamlit app with four tabs:
 
-1. **Single ticket:** paste a message to see the category, calibrated confidence, review status and heuristic priority. An expandable chart shows the probability for each category. An override form lets an agent correct the category and save it to `runtime_corrections.csv`.
-2. **Batch CSV:** upload a CSV of tickets. Empty rows and rows shorter than 5 characters are rejected, and the table shows the row number and reason. Valid rows get a category, confidence and review reason, and the results can be downloaded as CSV.
-3. **Performance and governance:** shows training size (600), validation accuracy (93.0%), macro F1 (0.9297), the confusion matrix, and a note that priority training is paused.
+1. **Single ticket:** paste a message (or load one of the built-in samples, including ambiguous and out-of-scope edge cases) to see the predicted category, calibrated confidence, out-of-scope/review triage status, ML priority (`Low`/`Medium`/`High` with Impact & Urgency breakdown), and issue excerpt. An expandable chart shows the probability for each category. An override form lets an agent correct the category and/or priority and save it to `runtime_corrections.csv`.
+2. **Batch CSV:** upload a CSV of tickets. Empty rows and rows shorter than 5 characters are rejected, and the table shows the row number and reason. Valid rows get a category, confidence, ML priority, out-of-scope flag, and review reason, and the results can be downloaded as CSV.
+3. **Performance and governance:** shows the production scorecard for both active models (Category: 93.0% val / 92.0% test accuracy; Priority FE-3: 89.0% val accuracy, 0.7446 Macro F1, 0 High false-lows), six category charts, priority confusion matrix and routing charts, and governance disclosures.
 4. **Corrections log:** shows every correction saved in `data/corrections/runtime_corrections.csv`.
 
 ---
@@ -412,9 +413,9 @@ To ensure high-risk tickets (such as enterprise database outages or account lock
 | Human review rules | Complete: Dual-channel Category and Priority review gates |
 | Synthetic data and quality checks | Complete: no duplicates, no leakage |
 | Streamlit app | Complete: Interactive single-ticket triage, batch CSV processing, dashboard, and corrections log |
-| Automated tests | Complete: 85 of 85 pass |
+| Automated tests | Complete: 113 of 113 pass |
+| Out-of-scope / off-topic routing | Complete: `detect_out_of_scope()` flags zero-vocabulary, low-coverage, and stopword-hijacked inputs for human review |
 | Priority model | Complete: FE-3 Lexical Augmented Two-Stage Model (89.0% validation accuracy, 0.7446 Macro F1, 75.0% High Recall, 0 High False-Lows, 66.0% test accuracy, 0.2600 operational cost vs 0.4900 baseline, representing a 46.94% cost reduction). Independent Priority Uncertainty Gate operational (35.0% review rate, 65.0% autonomous coverage at 93.85% accuracy). Heuristic preserved as fallback. |
-| Filter for off-topic messages | Future work: reject non-support messages before classification |
 | Multi-label tickets | Future work: handle tickets that contain more than one issue |
 
 ---

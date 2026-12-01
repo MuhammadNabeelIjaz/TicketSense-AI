@@ -1,6 +1,7 @@
 """End-to-end inference engine for single messages and CSV batch prediction."""
 
 from pathlib import Path
+import re
 from typing import Dict, Any, Tuple, Optional, List
 import pandas as pd
 import numpy as np
@@ -22,31 +23,35 @@ from ticketsense.data.validator import validate_ticket_text, validate_batch_data
 from ticketsense.inference.uncertainty import (
     compute_uncertainty_score,
     compute_priority_uncertainty_score,
+    detect_out_of_scope,
+    _extract_unigram_vocabulary,
 )
 from ticketsense.inference.priority_stub import assess_priority
 from ticketsense.inference.priority_predictor import PriorityPredictor
 
 
 def extract_ticket_summary(text: str, max_chars: int = 120) -> str:
-    """Extract a concise summary of the customer's issue from the ticket text.
+    """Extract a concise issue excerpt from the ticket text without splitting decimals.
 
     Args:
         text: Customer message.
-        max_chars: Character limit for summary.
+        max_chars: Character limit for excerpt.
 
     Returns:
-        Extracted summary sentence.
+        Extracted opening issue excerpt.
     """
     if not isinstance(text, str):
         text = str(text) if text is not None else ""
-    clean = text.strip().replace("\n", " ")
-    sentences = [s.strip() for s in clean.split(".") if s.strip()]
+    clean = " ".join(text.strip().split())
+    if not clean:
+        return ""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
     if not sentences:
         return clean[:max_chars]
     first = sentences[0]
     if len(first) > max_chars:
-        return first[:max_chars] + "..."
-    return first + "."
+        return first[:max_chars].rstrip() + "..."
+    return first
 
 
 class InferenceEngine:
@@ -70,6 +75,7 @@ class InferenceEngine:
         self.pipeline = None
         self.metadata = None
         self.classes = APPROVED_CATEGORIES
+        self._unigram_vocab: set[str] = set()
         self.priority_predictor = PriorityPredictor(
             uncertainty_threshold=priority_threshold,
             uncertainty_margin=priority_margin,
@@ -86,6 +92,7 @@ class InferenceEngine:
             )
             if hasattr(self.pipeline, "classes_"):
                 self.classes = list(self.pipeline.classes_)
+            self._unigram_vocab = _extract_unigram_vocabulary(self.pipeline)
 
     def is_ready(self) -> bool:
         """Check if model pipeline is loaded and ready."""
@@ -126,12 +133,33 @@ class InferenceEngine:
             margin=self.uncertainty_margin,
         )
 
+        ooc_diag = detect_out_of_scope(
+            text=text,
+            pipeline=self.pipeline,
+            classes=self.classes,
+            full_probabilities=probas,
+            unigram_vocab=self._unigram_vocab,
+        )
+
         priority_info = self.priority_predictor.predict(text)
         summary = extract_ticket_summary(text)
 
-        cat_review = uncertainty_diag["is_uncertain"]
-        prio_review = priority_info.get("priority_review_required", False)
+        is_ooc = ooc_diag["is_out_of_scope"]
+        cat_review = uncertainty_diag["is_uncertain"] or is_ooc
+        prio_review = priority_info.get("priority_review_required", False) or is_ooc
         overall_review = cat_review or prio_review
+
+        if is_ooc:
+            uncertainty_reason = ooc_diag["reason"]
+            if uncertainty_diag["is_uncertain"]:
+                uncertainty_reason = f"{ooc_diag['reason']} ({uncertainty_diag['reason']})"
+            category_status = "OUT_OF_SCOPE_REVIEW"
+        elif cat_review:
+            uncertainty_reason = uncertainty_diag["reason"]
+            category_status = "REVIEW_REQUIRED"
+        else:
+            uncertainty_reason = uncertainty_diag["reason"]
+            category_status = "AUTONOMOUS"
 
         return {
             "success": True,
@@ -142,7 +170,11 @@ class InferenceEngine:
             "all_probabilities": class_probas,
             "is_uncertain": cat_review,
             "category_review_required": cat_review,
-            "uncertainty_reason": uncertainty_diag["reason"],
+            "is_out_of_scope": is_ooc,
+            "out_of_scope_reason": ooc_diag["reason"],
+            "domain_coverage_ratio": ooc_diag["domain_coverage_ratio"],
+            "category_status": category_status,
+            "uncertainty_reason": uncertainty_reason,
             "second_category": uncertainty_diag["second_category"],
             "margin": uncertainty_diag["margin"],
             "summary": summary,
@@ -192,6 +224,7 @@ class InferenceEngine:
         overall_uncertain_count = 0
         cat_review_count = 0
         prio_review_count = 0
+        out_of_scope_count = 0
 
         for idx, (orig_text, probas) in enumerate(zip(valid_df["ticket_text"], all_probas)):
             u_diag = compute_uncertainty_score(
@@ -200,13 +233,23 @@ class InferenceEngine:
                 threshold=self.uncertainty_threshold,
                 margin=self.uncertainty_margin,
             )
+            ooc_diag = detect_out_of_scope(
+                text=orig_text,
+                pipeline=self.pipeline,
+                classes=self.classes,
+                full_probabilities=probas.tolist(),
+                unigram_vocab=self._unigram_vocab,
+            )
             p_info = self.priority_predictor.predict(orig_text)
             summary = extract_ticket_summary(orig_text)
 
-            cat_rev = u_diag["is_uncertain"]
-            prio_rev = p_info.get("priority_review_required", False)
+            is_ooc = ooc_diag["is_out_of_scope"]
+            cat_rev = u_diag["is_uncertain"] or is_ooc
+            prio_rev = p_info.get("priority_review_required", False) or is_ooc
             overall_rev = cat_rev or prio_rev
 
+            if is_ooc:
+                out_of_scope_count += 1
             if cat_rev:
                 cat_review_count += 1
             if prio_rev:
@@ -214,12 +257,16 @@ class InferenceEngine:
             if overall_rev:
                 overall_uncertain_count += 1
 
+            u_reason = ooc_diag["reason"] if is_ooc else u_diag["reason"]
+
             results.append({
                 "predicted_category": u_diag["top_category"],
                 "confidence": u_diag["confidence"],
                 "is_uncertain": cat_rev,
                 "category_review_required": cat_rev,
-                "uncertainty_reason": u_diag["reason"],
+                "is_out_of_scope": is_ooc,
+                "out_of_scope_reason": ooc_diag["reason"],
+                "uncertainty_reason": u_reason,
                 "predicted_impact": p_info.get("predicted_impact"),
                 "predicted_urgency": p_info.get("predicted_urgency"),
                 "predicted_priority": p_info["priority"],
@@ -248,6 +295,7 @@ class InferenceEngine:
             "uncertain_percentage": round(overall_uncertain_count / len(enriched_df) * 100, 1) if len(enriched_df) > 0 else 0.0,
             "category_review_count": cat_review_count,
             "priority_review_count": prio_review_count,
+            "out_of_scope_count": out_of_scope_count,
             "overall_review_count": overall_uncertain_count,
             "autonomous_acceptance_count": len(enriched_df) - overall_uncertain_count,
             "category_distribution": category_counts,

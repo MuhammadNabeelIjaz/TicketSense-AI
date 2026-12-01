@@ -48,11 +48,10 @@ APPROVED_PRIORITIES: List[str] = [
 ]
 
 # Policy Guardrails
-# Priority training is strictly PAUSED pending Gate G1 supervisor approval
-PRIORITY_TRAINING_PAUSED: bool = True
+PRIORITY_TRAINING_PAUSED: bool = False
 PRIORITY_POLICY_STATUS_MESSAGE: str = (
-    "Priority training paused: labels provisional (6.5% High minority) "
-    "pending Gate G1 supervisor sign-off."
+    "Active Two-Stage Priority ML Model (rubric-derived Impact x Urgency labels); "
+    "deterministic keyword heuristic is preserved as fallback if the model artifact is unavailable."
 )
 
 # Inference & Uncertainty Defaults

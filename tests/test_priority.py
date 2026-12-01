@@ -7,9 +7,9 @@ from ticketsense.config import PRIORITY_POLICY_STATUS_MESSAGE
 
 
 def test_priority_governance_metadata():
-    """Verify governance tags reflect PAUSED status and untrained model state."""
+    """Verify fallback heuristic metadata reflects active ML + fallback status."""
     result = assess_priority("My account is locked out.")
-    assert result["priority_status"] == "PAUSED_PENDING_GATE_G1"
+    assert result["priority_status"] == "FALLBACK_HEURISTIC"
     assert result["is_model_trained"] is False
     assert result["policy_message"] == PRIORITY_POLICY_STATUS_MESSAGE
     assert "heuristic_priority" in result

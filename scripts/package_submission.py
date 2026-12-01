@@ -24,11 +24,18 @@ EXCLUDE_DIRS = {
     "__pycache__",
     "delivery",
     "node_modules",
+    "archive",
 }
+
+EXCLUDE_REL_PREFIXES = (
+    ("docs", "archive"),
+    ("docs", "01_Project_Brief", "compliance"),
+)
 
 EXCLUDE_FILES = {
     ".DS_Store",
     "Thumbs.db",
+    ".env",
 }
 
 EXCLUDE_EXTENSIONS = {
@@ -48,6 +55,8 @@ with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
     for path in PROJECT_ROOT.rglob("*"):
         parts = path.relative_to(PROJECT_ROOT).parts
         if any(part in EXCLUDE_DIRS for part in parts):
+            continue
+        if any(parts[:len(pref)] == pref for pref in EXCLUDE_REL_PREFIXES):
             continue
 
         if path.is_file():
@@ -79,8 +88,10 @@ try:
     print(f"   Extracted to: {temp_extract_dir}")
     required_paths = [
         "app.py",
+        "LICENSE",
         "README.md",
         "requirements.txt",
+        "docs/01_Project_Brief/Project_2_Support_Ticket_Classifier.pdf",
         "reports/FINAL_PROJECT_REPORT.md",
         "reports/FINAL_RELEASE_AND_SUBMISSION_VERIFICATION.md",
         "screenshots/Category_Model/01_category_confusion_matrix.png",

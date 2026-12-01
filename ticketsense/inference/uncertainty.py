@@ -3,6 +3,7 @@
 import re
 from typing import Dict, Any, List, Optional, Union
 import numpy as np
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 from ticketsense.config import (
     DEFAULT_UNCERTAINTY_THRESHOLD,
     DEFAULT_UNCERTAINTY_MARGIN,
@@ -11,6 +12,12 @@ from ticketsense.config import (
     DEFAULT_PRIORITY_COMPONENT_THRESHOLD,
     DEFAULT_PRIORITY_HIGH_RISK_THRESHOLD,
 )
+from ticketsense.nlp.preprocessor import clean_text
+
+GENERIC_CONVERSATIONAL_WORDS = frozenset({
+    "tell", "say", "ask", "like", "today", "yesterday", "tomorrow",
+    "good", "great", "bad", "nice", "funny", "simple", "explain", "recommend",
+})
 
 CRITICAL_INCIDENT_PATTERN = re.compile(
     r"\b(emergency|outage|crashed?|critical|nationwide|escalat\w+|immediate\w*)\b",
@@ -237,4 +244,117 @@ def compute_priority_uncertainty_score(
         "second_priority_confidence": round(top2_prob, 4),
         "priority_margin": round(diff, 4),
         "reason": reason_str,
+    }
+
+
+def _extract_unigram_vocabulary(pipeline: Any) -> set[str]:
+    """Extract unigram vocabulary from a scikit-learn Pipeline or CalibratedClassifierCV."""
+    if pipeline is None:
+        return set()
+    candidates = []
+    if hasattr(pipeline, "calibrated_classifiers_") and pipeline.calibrated_classifiers_:
+        cal = pipeline.calibrated_classifiers_[0]
+        for attr in ("estimator", "base_estimator"):
+            est = getattr(cal, attr, None)
+            if est is not None and hasattr(est, "named_steps") and "tfidf" in est.named_steps:
+                candidates.append(est.named_steps["tfidf"])
+    if hasattr(pipeline, "named_steps") and "tfidf" in pipeline.named_steps:
+        candidates.append(pipeline.named_steps["tfidf"])
+    for tfidf in candidates:
+        if hasattr(tfidf, "vocabulary_") and tfidf.vocabulary_:
+            return {term for term in tfidf.vocabulary_ if " " not in term}
+    return set()
+
+
+def detect_out_of_scope(
+    text: str,
+    pipeline: Any,
+    classes: List[str],
+    full_probabilities: Optional[List[float]] = None,
+    unigram_vocab: Optional[set[str]] = None,
+) -> Dict[str, Any]:
+    """Detect unrelated, gibberish, or stopword-hijacked inputs outside support scope.
+
+    Prevents closed-world classifiers from confidently assigning general trivia,
+    nonsense strings, or non-support queries to a business category.
+
+    Returns:
+        Dict with is_out_of_scope (bool), reason (str), known_domain_tokens (list),
+        content_token_count (int), and domain_coverage_ratio (float).
+    """
+    vocab = unigram_vocab if unigram_vocab is not None else _extract_unigram_vocabulary(pipeline)
+    cleaned = clean_text(text)
+    tokens = cleaned.split()
+    content_tokens = [
+        w for w in tokens
+        if w not in ENGLISH_STOP_WORDS and not w.isdigit() and len(w) >= 2
+    ]
+
+    if not vocab:
+        return {
+            "is_out_of_scope": False,
+            "reason": "",
+            "known_domain_tokens": [],
+            "content_token_count": len(content_tokens),
+            "domain_coverage_ratio": 1.0,
+        }
+
+    known_content = [w for w in content_tokens if w in vocab]
+    meaningful_content = [w for w in known_content if w not in GENERIC_CONVERSATIONAL_WORDS]
+    coverage_ratio = len(known_content) / len(content_tokens) if content_tokens else 0.0
+
+    if full_probabilities is not None and len(full_probabilities) == len(classes):
+        probs = np.array(full_probabilities, dtype=float)
+    else:
+        probs = pipeline.predict_proba([cleaned])[0]
+
+    full_idx = int(np.argmax(probs))
+    full_label = classes[full_idx]
+    full_conf = float(probs[full_idx])
+
+    if meaningful_content:
+        cont_probs = pipeline.predict_proba([" ".join(meaningful_content)])[0]
+        cont_idx = int(np.argmax(cont_probs))
+        cont_label = classes[cont_idx]
+        cont_conf = float(cont_probs[cont_idx])
+    elif known_content:
+        cont_probs = pipeline.predict_proba([" ".join(known_content)])[0]
+        cont_idx = int(np.argmax(cont_probs))
+        cont_label = classes[cont_idx]
+        cont_conf = float(cont_probs[cont_idx])
+    else:
+        cont_label, cont_conf = None, 0.0
+
+    reason = ""
+    if len(known_content) == 0:
+        reason = "Out-of-scope: no recognizable domain vocabulary in message; routed to human review."
+    elif len(meaningful_content) == 0 and len(content_tokens) >= 2:
+        reason = "Out-of-scope: message contains only generic conversational terms without support vocabulary."
+    elif len(content_tokens) >= 3 and coverage_ratio <= 0.25 and (
+        full_conf < 0.65 or cont_label != full_label or len(meaningful_content) == 0
+    ):
+        reason = (
+            f"Out-of-scope: very low domain vocabulary coverage "
+            f"({len(known_content)}/{len(content_tokens)} terms recognized)."
+        )
+    elif (
+        len(meaningful_content) <= 2
+        and cont_label is not None
+        and cont_label != full_label
+        and cont_conf < 0.65
+        and full_conf >= 0.65
+    ):
+        reason = (
+            f"Out-of-scope: stopword-driven prediction mismatch "
+            f"(full text '{full_label}' vs content-only '{cont_label}' at {cont_conf:.1%})."
+        )
+    elif len(meaningful_content) == 1 and len(content_tokens) <= 2 and "like" in content_tokens and cont_conf < 0.70:
+        reason = "Out-of-scope: insufficient support context; routed to human review."
+
+    return {
+        "is_out_of_scope": bool(reason),
+        "reason": reason,
+        "known_domain_tokens": known_content,
+        "content_token_count": len(content_tokens),
+        "domain_coverage_ratio": round(float(coverage_ratio), 4),
     }
